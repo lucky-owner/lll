@@ -1,0 +1,82 @@
+# MSRD V1 common configuration (SOP sec. 16 template).
+# Values mirror tools/msrd_run.py / tools/msrd_audit.py; this file is the
+# human-readable record consumed by the runner (--config) and audits.
+
+run_root: output_msrd_v1
+data_root: C:/LYQ/data/TensoIR      # TensoIR scenes: hotdog ficus (P1), armadillo lego (P3)
+env_maps: env_map/Environment_Maps/high_res_envmaps_1k   # 5 envs asserted in eval
+gpu: "1"                             # GPU0 is banned for heavy jobs (BSOD history)
+python: C:/Users/ZhangChao/.conda/envs/svg/python.exe
+torch_extensions_dir: .torch_ext_gpu1
+
+stage1:
+  global_iters: 30000
+  command_template: script/msrd_stage1.py     # idempotent queue, SHA256 manifest
+  per_scene: {hotdog: 30000, ficus: 30000}
+
+stage2:
+  start_global: 30000
+  end_global: 50000
+  extra_checkpoints: [32000]                  # P2 shared early prefix (SOP 12.1)
+  eval_checkpoints: [35000, 40000, 45000, 50000]
+  base_command: >
+    train.py --eval -s <data>/<scene> -m <out> -c <stage1_ckpt>
+    --save_training_vis --position_lr_init 0.00000 --position_lr_final 0.0
+    --normal_lr 0.001 --sh_lr 0.00025 --opacity_lr 0.005
+    --scaling_lr 0.0000 --rotation_lr 0.000 --iterations 50000
+    --lambda_base_color_smooth 0.1 --lambda_roughness_smooth 0.05
+    --lambda_light_smooth 0.0 --lambda_light 0.00 -t render_relight
+    --sample_num 64 --save_training_vis_iteration 200
+    --lambda_env_smooth 0.02 --env_resolution 32 --random_seed <seed>
+
+groups:                                        # SOP 16.3
+  B:        {representation: original_vertex,          updates: joint}
+  D:        {representation: original_vertex,          updates: alternate}
+  R:        {representation: shared_field_residual,    updates: joint}
+  RD:       {representation: shared_field_residual,    updates: alternate}
+  RD_probe: {representation: shared_field_residual,    updates: alternate, response: identity}
+  Full:     {representation: shared_field_residual,    updates: alternate, response: adaptive}
+  G_const:  {representation: shared_field_residual,    updates: alternate, response: const}
+  G_shuffle:{representation: shared_field_residual,    updates: alternate, response: shuffle}
+
+phases:
+  P0: {mode: audit, entry: "tools/msrd_audit.py --mode all --scene hotdog"}
+  P1: {scenes: [hotdog, ficus], groups: [B, D, R, RD], seed: 2026,
+       runner: "tools/msrd_run.py --phase P1 --scene <s> --group <g> --seed 2026",
+       eval:   "tools/msrd_eval.py --run-dir <run> --iters 35000,40000,45000,50000 --seed 2026",
+       summary: "tools/msrd_summarize.py --input-root output_msrd_v1/P1 --phase P1"}
+  P2: {fork_global_step: 32000, groups: [RD_probe, Full, G_const, G_shuffle],
+       note: "all gating groups resume the SAME scene-RD 32k checkpoint"}
+  P3: {scenes: [armadillo, lego], seed: 2027, config: configs/msrd_v1/locked_final.yaml}
+
+seeds: {development: 2026, confirm: 2027, split: 1729,
+        probe_offset: 100000, module_init_offset: 200000}
+
+representation:                                # SOP sec. 6
+  triplane_resolutions: [32, 64, 128]
+  triplane_channels: 2                         # 3 planes x 2ch x 3 levels = 18
+  mlp: [18, 64, 64, 4]
+  head_init: zero                             # initial material == baseline constants
+  residual_scale: [0.5, 0.5, 0.5, 0.25]        # s in z = F(x) + s*tanh(d)
+  field_lr: {start: 1.0e-3, end: 1.0e-4, decay: log_linear}
+  residual_lr: base_color_lr
+  bbox_pad: 0.05
+
+schedule:                                      # SOP sec. 7
+  warmup_joint_main_steps: 1000
+  alternate_until_main_step: 16000
+  pattern: 3M+1L
+  freeze_impl: grad_none                       # Adam state does not advance
+
+gating:                                        # SOP sec. 8 (P2)
+  geometry_regions: 16
+  probe_period_main_steps: 2000
+  probe_views: 3
+  probe_width: 128
+  fd_eps: 0.01
+  rho: {max: 0.7, ramp: [2000, 4000]}
+  ema: [0.8, 0.2]
+  active_window: [2000, 16000]
+  q_min: 0.3                                   # 1-rho*(1-d)
+
+eval_protocol: configs/msrd_v1/protocol_v1.json

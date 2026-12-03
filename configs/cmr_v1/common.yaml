@@ -1,0 +1,94 @@
+# CMR-SVG V1 locked configuration digest (SOP sec. 12, resolved to local paths)
+experiment: cmr_svg_v1
+groups: [U, Z, C]
+scenes: [hotdog, ficus]
+seed: 2026
+
+paths:
+  out_root: C:/LYQ/code/SVG-IR-fresh/output_cmr_v1
+  data_root: C:/LYQ/data/TensoIR
+  relations_dir: C:/LYQ/code/SVG-IR-fresh/output_cmr_v1/relations   # <scene>/<uid>.npz
+  teacher_cache: C:/LYQ/code/SVG-IR-fresh/output_cmr_v1/assets      # <scene>/teacher_cache
+  geometry_cache: C:/LYQ/code/SVG-IR-fresh/output_cmr_v1/assets     # <scene>/geometry
+  teacher_repo: D:/CMR/diffusion-renderer
+  teacher_weights: D:/CMR/checkpoints/diffusion_renderer-inverse-svd
+
+checkpoint:
+  source_per_scene: output_msrd_v1/P1/<scene>/B/seed2026/chkpnt32000.pth   # clean B32k
+  stage2_origin: 30000
+  module_origin: 32000
+  require_optimizer_and_rng: true
+  topology: inherit_baseline
+
+teacher:
+  model_id: nexuslrf/diffusion_renderer-inverse-svd
+  revision: REQUIRED_LOCKED_REVISION   # fill from the downloaded snapshot
+  inputs: train_only
+  per_view_folder: true
+  passes: [basecolor, roughness, metallic]
+  inference_frames: 24
+  inference_steps: 20
+  size: [512, 512]
+  seed: 2026
+  inference_process_separate: true
+  env: separate (repo venv; never the conda svg env)
+
+relations:
+  sigma_a_native: 0.06
+  sigma_r: 0.08
+  sigma_m: 0.08
+  affinity_threshold: 0.8
+  min_valid_views: 3
+  min_vote_fraction: 0.75
+  max_neighbor_views: 4
+  max_anchors: 2048
+  max_candidates_per_anchor: 8
+  max_edges_per_view: 8192
+  max_endpoint_degree: 8
+  min_relative_nonlocal_distance: 0.05
+  desired_nonlocal_fraction: 0.5
+  min_opacity: 0.98
+  boundary_erosion_px: 2
+  depth_relative_tolerance: 0.01
+  roundtrip_tolerance_px: 1.0
+  freeze_graph: true
+
+loss:
+  replace_original_material_smooth_only: true
+  albedo_margin_log: 0.048790164169432   # log(1.05)
+  roughness_margin: 0.02
+  albedo_delta: 0.02
+  roughness_delta: 0.01
+  calibration_views: 8
+  initial_aux_main_grad_ratio: 0.05
+  max_lambda: 1.0
+  ramp_steps: 500
+  direct_aux_targets: [base_color, roughness]
+
+stages:
+  smoke_end: 32200
+  short_end: 34000
+  conditional_end: 37000
+  final_end: 50000
+  max_quality_configs: 1
+
+evaluation:
+  nvs_views: dev16
+  nvs_samples: 64
+  rli_environments: [bridge, city, fireplace, forest, night]
+  rli_samples: 384
+  scale_modes: [CAL_DEV_FIXED, RAW]
+  float_metrics: true
+  confirmation_split: confirm184
+  main_checkpoint: fixed_global50000
+
+tau: {P: 0.005, S: 1.0e-05, L: 1.0e-05}   # inherited: P0-E eval repetition sd = 0
+
+state_machine:
+  - TEACHER_BLOCKED        # teacher env/weights not runnable -> stop, no prior-free runs
+  - INSUFFICIENT_RELATIONS # P0 coverage floor failed
+  - P0_INVALID             # interface/gradient/resume/scale errors
+  - READY_FOR_SHORT_TRAIN  # all P0 checks green
+  - SHORT_NOGO | NO_USEFUL_SIGNAL | PROMOTE   # 34k decision (SOP 15.2)
+  - P1_NOGO | PROMOTE                            # 37k gate (SOP 15.3)
+  - TASK_GO                                     # 50k + six-metric success line

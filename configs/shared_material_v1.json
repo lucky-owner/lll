@@ -1,0 +1,19 @@
+{
+  "levels": 4,
+  "width": 64,
+  "depth": 2,
+  "chunk_size": 16384,
+  "activation_checkpoint": true,
+  "use_residual": true,
+  "delta_albedo": 0.25,
+  "delta_roughness": 0.20,
+  "residual_start": 1000,
+  "residual_ramp": 3000,
+  "lambda_residual": 0.001,
+  "lambda_center": 0.001,
+  "field_lr": 0.001,
+  "residual_lr": 0.001,
+  "clip_grad_norm": 1.0,
+  "anchor_sign": -1.0,
+  "anchor_pad": 0.1
+}

@@ -1,0 +1,79 @@
+# NRB V1 公共配置（依据 2026-10-14 用户提供的《MSRD_V1_NOGO_Next_Experiments_SOP_V1.md》）
+# 状态：preregistered_proposal。本文件是执行摘要式配置，SOP 原文以用户附件为准。
+experiment: nrb_v1
+status: preregistered_proposal
+baseline_commit: c5fe5df
+route: range_or_angular_after_Q0   # Q0 输出路由前禁止任何训练
+
+scenes: [hotdog, ficus]
+seed: 2026
+common_prefix_end: 32000       # 共同原生 B 前缀 30k→32k（复用 P1 的 B/chkpnt32000.pth）
+pilot_end: 34000               # Q1 首轮固定检查点
+amber_end: 37000               # AMBER 仅允许一次延续
+main_end: 50000
+
+inherit_protocol: configs/msrd_v1/protocol_v1.json
+inherit_all_original_losses: true
+inherit_original_joint_updates: true
+allow_rli_gt_in_training: false
+allow_gt_material_in_training: false
+allow_confirm_access_before_lock: false
+allow_shared_material_field: false
+allow_response_gate: false
+
+evaluation:
+  dev_views: 16
+  confirm_views: 184
+  diagnostic_dev_indices: [0, 4, 8, 12]
+  nvs_samples: 64
+  rli_samples: 384
+  environments: [bridge, city, fireplace, forest, night]
+  primary_scale: CAL_DEV_FIXED
+  extra_scale: RAW
+  final_checkpoint_selection: fixed_50000
+
+# Q0 路由门槛（SOP §6.5 / §7.3，预注册）
+q0_range_gate:
+  visible_boundary_fraction_min: 0.01        # 边界区域可见占比 ≥1%
+  boundary_error_density_ratio_min: 1.5      # 边界误差密度 ≥ 其余前景 1.5 倍
+  consistent_views: "≥3/4 固定开发视角"
+  alt_evidence: "排除尺度/编码后仍成立的材质对比度瓶颈 (P99/P1 > 0.80/0.03≈26.67)"
+q0_angular_gate:
+  specular_area_fraction: 0.20               # 高光候选区≈前景 20%
+  specular_error_share_min: 0.35             # 承担 ≥35% 前景 SSE
+  consistent_views: "≥3 固定视角出现中心/尾部不能同时拟合"
+
+# 路线 A（仅 RANGE_PROBE_GO 后）
+range:
+  groups: [U, P, A]                          # U=原生延续; P=物理参数投影[0.03,0.80]; A=投影[0.001,0.999]
+  original_bounds: [0.03, 0.80]              # 以本地源码核对为准（SOP §3.2 公开版公式）
+  candidate_bounds: [0.001, 0.999]
+  physical_lr_rule: baseline_lr_times_visible_median_activation_derivative
+  actual_step_cap: 0.002
+  new_albedo_optimizer_state: zero_for_P_and_A
+  compare: [P-U, A-U, A-P]                   # A−P 隔离范围；P−U 反映参数化；A−U 判总收益
+
+# 路线 S（仅 ANGULAR_PROBE_GO 后）
+angular:
+  groups: [U, F, S]                          # F=逐顶点F0[0.02,0.06]对照; S=双波瓣w[0,0.25]
+  secondary_roughness_offset: 0.15
+  roughness_max: 0.99
+  weight_bounds: [0.0, 0.25]
+  weight_init: 0.0                           # 严格退化为单波瓣
+  weight_lr: 0.0001
+  weight_actual_step_cap: 0.001
+  f0_bounds: [0.02, 0.06]
+  f0_init: 0.04
+  f0_lr: 0.0001
+  f0_actual_step_cap: 0.0002
+
+# Q1 分流（34k 相对同起点 U，SOP §13.4）
+q1_gate:
+  GREEN: "两任务宏增益≥+0.01dB且>容差; SSIM/LPIPS不超容差降; 每场景NVS≥−0.05; 每scene×env RLI≥−0.05; 机制对照支持"
+  RED: "任一任务宏≤−0.10dB 或 最差scene×env≤−0.20dB 或 材质塌缩/NaN/无效校准"
+  AMBER: "其余有效；仅一次延续到37k，不改配置/seed/optimizer"
+
+# 状态机路由（SOP §19.3）
+# MSRD_V1_P1_NOGO → Q0 → {RANGE_PROBE_GO | RANGE_NO_EVIDENCE→查S | ANGULAR_PROBE_GO | NO_TARGETED_BOTTLENECK→本轮结束}
+# Q1 → {SHORT_GREEN→50k | SHORT_AMBER→37k一次 | SHORT_NOGO→停}
+# Q2 → {DEV_GO | SCALE_REVIEW_REQUIRED} → Q3 → {CONFIRM_NOGO | REPLICATION_GO | TASK_GO}

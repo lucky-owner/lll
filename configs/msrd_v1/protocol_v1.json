@@ -1,0 +1,50 @@
+{
+  "protocol": "MSRD V1 evaluation protocol v1 (SOP sec. 4)",
+  "nvs": {
+    "entry": "eval_nvs.py -t render_relight --msrd_per_view",
+    "cameras": "getTestCameras(4)",
+    "sample_num": 64,
+    "splits": {
+      "dev": "output_msrd_v1/assets/split_<scene>.json dev_views (16 views, seed 1729)",
+      "confirm": "remaining official test views; untouched until final confirmation"
+    },
+    "metrics": ["psnr", "ssim", "lpips(vgg)"]
+  },
+  "rli": {
+    "entry": "eval_relighting_tensoIR.py --sample_num 384 --seed 2026",
+    "envs_asserted": ["bridge", "city", "fireplace", "forest", "night"],
+    "calibrations": {
+      "CAL": "project protocol: per-env first-frame GT albedo median ratio (scale written to base_color_scale); comparable with the historical authoritative baselines",
+      "RAW": "--msrd_raw: base_color_scale=[1,1,1], no GT use; evidence-only, never averaged with CAL"
+    },
+    "paired_seed": "eval runs with --seed; two-point reset makes dense/native paired delta exactly 0 (project noise protocol)"
+  },
+  "primary_endpoint": {
+    "iteration": 50000,
+    "development_split": "dev",
+    "interim_checkpoints_for_observation_only": [35000, 40000, 45000]
+  },
+  "promotion_thresholds_P1": {
+    "macro_nvs_dpsnr": ">= +0.03 dB AND > tau_P",
+    "macro_rli_dpsnr": ">= +0.03 dB AND > tau_P",
+    "macro_dssim": ">= -tau_S",
+    "macro_dlpips": "<= +tau_L",
+    "per_scene_nvs_dpsnr": ">= -0.05 dB",
+    "per_scene_env_rli_dpsnr": ">= -0.05 dB",
+    "note": "pre-registered screening values from SOP 11.4, not domain norms"
+  },
+  "tau": {
+    "P": "max(0.005, 3*sigma_eval_P)",
+    "S": "max(1e-5, 3*sigma_eval_S)",
+    "L": "max(1e-5, 3*sigma_eval_L)",
+    "sigma_eval_default": 0.0,
+    "justification": "paired evaluation is deterministic under --seed (hotdog dense/native paired delta = +/-0.000, verified 2026-09-06); if P0-E repetition measures spread, pass --sigma-* to msrd_summarize.py"
+  },
+  "authoritative_baselines_relighting_CAL": {
+    "armadillo": {"psnr": 35.63, "ssim": 0.9671, "lpips": 0.0504},
+    "hotdog": {"psnr": 30.34, "ssim": 0.9526, "lpips": 0.0633},
+    "ficus": {"psnr": 30.75, "ssim": 0.9537, "lpips": 0.0274},
+    "lego": {"psnr": 28.36, "ssim": 0.9225, "lpips": 0.0687},
+    "note": "user-quoted reference numbers (macro over 5 envs); used only as sanity anchors, all MSRD decisions are paired vs the in-experiment B group"
+  }
+}
